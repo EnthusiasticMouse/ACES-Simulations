@@ -1,91 +1,50 @@
 import stim
 import numpy as np
+import math
 
-def genCliffordEigenStates(c,N_QUBITS):
-  paulis = ["I"] * N_QUBITS
-  initial = ["I"] * N_QUBITS
-  s_flippers = ["I"] * N_QUBITS
+def genCliffordEigenStates(pauli_string,N_QUBITS):
+  prep = ["I"] * N_QUBITS
   measurement = ["I"] * N_QUBITS
   # this looks dreadful but basically provides operators for each clifford to:
   #   prepare each eigenstate
   #   flip between eigenstates
   #   correct for measurement in the computational basis
-  pauli_map = {
-      "H":"I",
-      "S":"Z",
+  prep_map = {
       "I":"I",
-      "CX":"ZX"
-  }
-  initial_map = {
-      "H":"H",
-      "S":"Z",
-      "I":"I",
-      "CX":"IH"
-  }
-  s_map = {
-      "H":"Z",
-      "S":"X",
-      "I":"X",
-      "CX":"XZ"
+      "X":"H",
+      "Y":"SH",
+      "Z":"I"
   }
   m_map= {
-      "H":"I",
-      "S":"I",
-      "I":"I",
-      "CX":"IH"
+      "I":"H",
+      "X":"H",
+      "Y":"H",
+      "Z":"I"
   }
 
-  maps = [pauli_map,initial_map,s_map,m_map]
-  lists = [paulis,initial,s_flippers,measurement]
-
-  for gate in c:
-
+  maps = [prep_map,m_map]
+  lists = [prep,measurement]
+ 
+  for pauli_index in range(len(pauli_string)):
+    
+    paulis = ["I","X","Y","Z"]
+    gate = paulis[pauli_string[pauli_index]]
+    
     for i in range(len(maps)):
-
-      split_gate = str(gate).split(" ")
+      
       current_map = maps[i]
       current_list = lists[i]
-      unitary = current_map[split_gate[0]]
+      unitary = current_map[gate]
 
-      if(len(unitary) > 1):
-        current_list[int(split_gate[1])] = unitary[0]
-        current_list[int(split_gate[2])] = unitary[1]
-      else:
-        for i in range(len(split_gate)-1):
-          current_list[int(split_gate[i + 1])] = unitary
-
-  return paulis,initial,s_flippers,measurement
+      current_list[pauli_index] = unitary
+      
+  return prep,measurement
 
 def getPCAPhase(circuit, pauli_string):
   c = stim.Tableau.from_circuit(circuit)
   pct = c(pauli_string)
-  return pct
-
-
-def generate_circuit(N_QUBITS,s,clifford_circuit,prep_circuit):
-  paulis,initial,s_flippers,m_prep = genCliffordEigenStates(clifford_circuit,N_QUBITS)
-
-  # Prepare Pauli Eigenstates
-  for i in range(N_QUBITS):
-    prep_circuit.append(initial[i],i)
-
-  # Choose Specific Eigenstate from s
-  for i in range(N_QUBITS):
-    if s[i]:
-      prep_circuit.append(s_flippers[i],i)
-
-  pauli_string = stim.PauliString(paulis)
-  phase = getPCAPhase(clifford_circuit,pauli_string).sign
-
-  # sandwich state prep circuit with clifford circuit
-  c = prep_circuit.__iadd__(clifford_circuit)
-
-  for i in range(N_QUBITS):
-    c.append(m_prep[i],i)
-
-  c.append("M", range(N_QUBITS))
-
-  return c,phase
+  # print(pct)
+  return pct.sign
 
 def createBitString(i,N_QUBITS):
   s_bitstring = bin(i)
@@ -97,33 +56,118 @@ def createBitString(i,N_QUBITS):
   for j in range(N_QUBITS - len(s_bitstring)+2):
     s.append(False)
   return s
+  
+def applyBitString(circuits,pauli_string,s):
+  N_QUBITS = circuits[1].num_qubits
+  
+  switch_operators = ["I"] * N_QUBITS
+  switch_map = {
+      "I":"X",
+      "X":"Z",
+      "Y":"Z",
+      "Z":"X"
+  }
+  for pauli_index in range(len(pauli_string)):
+    
+    paulis = ["I","X","Y","Z"]
+    gate = paulis[pauli_string[pauli_index]]
+      
+    unitary = switch_map[gate]
 
-def fullSampler(clifford_circuit,noisy_circuit):
-  N_SAMPLES = 2048
-  N_QUBITS = clifford_circuit.num_qubits
+    switch_operators[pauli_index] = unitary
+
+  s_circuit = stim.Circuit()
+  for i in range(N_QUBITS):
+    if s[i]:
+      s_circuit.append(switch_operators[i],i)
+  
+  circuits = [circuits[0],circuits[1],s_circuit,circuits[2]]
+  
+  return circuits
+
+
+def fullSampler(circuits,pauli_string,N_SAMPLES):
+
+  N_QUBITS = circuits[1].num_qubits
   batch = np.zeros([2**N_QUBITS,N_QUBITS])
 
+  circuit_eigenvalue = 0
+  
   for i in range( 2 ** N_QUBITS): # for every bit string s
 
     s = createBitString(i,N_QUBITS)
-    c, phase = generate_circuit(N_QUBITS,s,clifford_circuit,noisy_circuit)
+    circuits = applyBitString(circuits,pauli_string,s)
 
-    samples = c.compile_sampler().sample(N_SAMPLES)
-    sample = np.mean(samples, axis=0).round(2)
+    final_circuit = circuits[0]
+    for i in range(3):
+      final_circuit = final_circuit.__iadd__(circuits[i+1])
+      
+    samples = final_circuit.compile_sampler().sample(N_SAMPLES)
+    sample = np.mean(samples, axis=0).round(4)
     # flip every sample
     for j in range(N_QUBITS):
       # if(s[j]):
-      #   sample[j] = sample[j]
+      #   sample[j] = 1-sample[j]
       batch[i][j] = 1-sample[j]
 
 
+    expectation_value = (np.mean(batch[i])).round(3)
+    
+    phase = getPCAPhase(circuits[1].without_noise(),pauli_string)
+    summation_term = (expectation_value * phase).round(4)
+    
+    # print(expectation_value,summation_term,phase)
+    circuit_eigenvalue += summation_term
 
-
-  totals = np.zeros(N_QUBITS)
-
-  for i in range(len(totals)):
-    totals[i] = (np.sum(batch[i]) / N_QUBITS).round(2)
-
-  circuit_eigenvalue = (np.sum(totals) * phase / N_QUBITS).round(2)
+  circuit_eigenvalue = circuit_eigenvalue / (2**(N_QUBITS))
 
   return circuit_eigenvalue
+
+def prepare(clifford_circuit,pauli_string):
+  N_QUBITS = clifford_circuit.num_qubits
+  
+  prep,m_prep = genCliffordEigenStates(pauli_string,N_QUBITS)
+
+  prep_circuit = stim.Circuit()
+  
+  # Prepare Pauli Eigenstates
+  for i in range(N_QUBITS):
+    prep_circuit.append(prep[i],i)
+
+
+  measurement = stim.Circuit()
+
+  for i in range(N_QUBITS):
+    measurement.append(m_prep[i],i)
+
+  measurement.append("M", range(N_QUBITS))
+
+  return [prep_circuit,clifford_circuit,measurement]
+
+def genInitialPaulis(clifford_circuit):
+  N_QUBITS = clifford_circuit.num_qubits
+  
+  pauli_map = {
+      "H":"I",
+      "S":"Z",
+      "I":"I",
+      "CX":"ZX"
+  }
+  
+  pauli_string = stim.PauliString(N_QUBITS)
+
+  for gate in clifford_circuit:
+
+    split_gate = str(gate).split(" ")
+
+    modification = pauli_map[split_gate[0]]
+    
+    if(len(modification) > 1):
+      modification_pauli = stim.PauliString({int(split_gate[1]): modification[0],int(split_gate[2]): modification[1]})
+      pauli_string = pauli_string * modification_pauli
+    else:
+      for i in range(len(split_gate)-1):
+        modification_pauli = stim.PauliString({int(split_gate[i+1]): modification[0]})
+        pauli_string = pauli_string * modification_pauli
+  return pauli_string
+      
