@@ -1,6 +1,10 @@
 import stim
 import ACES
 def test_initial_paulis():
-    c = stim.clifford_circuit()
+    c = stim.Circuit()
     
-    assert ACES.genInitialPaulis(c) == []
+    paulis = ACES.genInitialPaulis(c)
+
+    assert paulis == stim.PauliString(0)
+
+    
