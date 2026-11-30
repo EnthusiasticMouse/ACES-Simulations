@@ -67,11 +67,13 @@ def applyBitString(circuits,pauli_string,s):
       "Y":"Z",
       "Z":"X"
   }
+ 
   for pauli_index in range(len(pauli_string)):
     
     paulis = ["I","X","Y","Z"]
+    
     gate = paulis[pauli_string[pauli_index]]
-      
+    
     unitary = switch_map[gate]
 
     switch_operators[pauli_index] = unitary
@@ -81,7 +83,7 @@ def applyBitString(circuits,pauli_string,s):
     if s[i]:
       s_circuit.append(switch_operators[i],i)
   
-  circuits = [circuits[0],circuits[1],s_circuit,circuits[2]]
+  circuits = [circuits[0],s_circuit,circuits[1],circuits[2]]
   
   return circuits
 
@@ -89,36 +91,43 @@ def applyBitString(circuits,pauli_string,s):
 def fullSampler(circuits,pauli_string,N_SAMPLES):
 
   N_QUBITS = circuits[1].num_qubits
-  batch = np.zeros([2**N_QUBITS,N_QUBITS])
-
+  
+  active_qubits = []
+  for j in range(N_QUBITS):
+    if pauli_string[j] != 0:
+      active_qubits.append(j)
+  
   circuit_eigenvalue = 0
   
   for i in range( 2 ** N_QUBITS): # for every bit string s
 
     s = createBitString(i,N_QUBITS)
-    circuits = applyBitString(circuits,pauli_string,s)
-
-    final_circuit = circuits[0]
-    for i in range(3):
-      final_circuit = final_circuit.__iadd__(circuits[i+1])
+    new_circuits = applyBitString(circuits,pauli_string,s)
+    
+    final_circuit = new_circuits[0]
+    for j in range(3):
+      final_circuit = final_circuit.__iadd__(new_circuits[j+1])
       
     samples = final_circuit.compile_sampler().sample(N_SAMPLES)
-    sample = np.mean(samples, axis=0).round(4)
-    # flip every sample
-    for j in range(N_QUBITS):
-      # if(s[j]):
-      #   sample[j] = 1-sample[j]
-      batch[i][j] = 1-sample[j]
+
+    parity_array = []
+    for j in range(len(samples)):
+      parity = 1
+      for k in range(len(samples[0])):
+        if k not in active_qubits: continue
+        
+        if samples[j][k]: parity = parity * -1
+      parity_array.append(parity)
 
 
-    expectation_value = (np.mean(batch[i])).round(3)
+    expectation_value = np.mean(parity_array)
     
-    phase = getPCAPhase(circuits[1].without_noise(),pauli_string)
+    phase = getPCAPhase(new_circuits[2].without_noise(),pauli_string)
     summation_term = (expectation_value * phase).round(4)
     
     # print(expectation_value,summation_term,phase)
     circuit_eigenvalue += summation_term
-
+  
   circuit_eigenvalue = circuit_eigenvalue / (2**(N_QUBITS))
 
   return circuit_eigenvalue
