@@ -86,7 +86,7 @@ def applyBitString(circuits,pauli_string,s):
   return circuits
 
 
-def fullSampler(circuits,pauli_string,prop_pauli,N_SAMPLES):
+def layer_sampler(circuits,pauli_string,prop_pauli,N_SAMPLES):
 
   N_QUBITS = circuits[1].num_qubits
 

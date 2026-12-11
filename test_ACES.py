@@ -52,7 +52,7 @@ def eq_20(c,pauli_string,n_samples):
     prop_pauli = tab(pauli_string)
 
     circuits = ACES.prepare(c,pauli_string,prop_pauli)
-    aces_result = ACES.fullSampler(circuits,pauli_string,prop_pauli,n_samples)
+    aces_result = ACES.layer_sampler(circuits,pauli_string,prop_pauli,n_samples)
     
     return aces_result
 
@@ -95,7 +95,7 @@ def test_negative_clifford_phase():
     assert aces_result < (-1+epsilon) and aces_result > (-1-epsilon)
 
 def test_eq_14_20():
-  p_array = [2]
+  p_array = []
   ev_array = []
   while sum(p_array) > 1:
     p_array = ACES.get_error_probability(2)
@@ -125,7 +125,7 @@ def test_eq_14_20():
   pauli_string,prop_pauli = ACES.genInitialPaulis(c.without_noise())
   
   circuits = ACES.prepare(c,pauli_string,prop_pauli)
-  aces_result = ACES.fullSampler(circuits,pauli_string,prop_pauli,4096)
+  aces_result = ACES.layer_sampler(circuits,pauli_string,prop_pauli,4096)
   
   print("Eigenvalue from equation 20:",aces_result)
   
